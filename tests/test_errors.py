@@ -10,6 +10,7 @@ from cnpja.errors import (
     BadRequestError,
     ClientError,
     NotFoundError,
+    PaymentRequiredError,
     ServerError,
     TooManyRequestsError,
     UnauthorizedError,
@@ -125,3 +126,59 @@ class TestRaiseForResponse:
             )
         assert exc.value.required == 3
         assert exc.value.remaining == 0
+
+
+class TestV2ErrorBody:
+    def test_reads_code_trace_id_and_validation_errors(self) -> None:
+        err = APIError.from_response(
+            _response(
+                400,
+                {
+                    "status": 400,
+                    "code": "REQUEST_VALIDATION_FAILED",
+                    "traceId": "4bf92f35",
+                    "message": "company.taxRegime.view requires company.taxRegime",
+                    "errors": [
+                        {
+                            "field": "company.taxRegime.view",
+                            "code": "DEPENDENCIES",
+                            "message": "Requires company.taxRegime to be present at expand",
+                        },
+                        {"field": "", "code": "ADDITIONAL_PROPERTIES", "message": "Unknown"},
+                    ],
+                },
+            )
+        )
+        assert isinstance(err, BadRequestError)
+        assert err.error_code == "REQUEST_VALIDATION_FAILED"
+        assert err.trace_id == "4bf92f35"
+        assert err.constraints == [
+            "company.taxRegime.view: Requires company.taxRegime to be present at expand",
+            "Unknown",
+        ]
+        assert "[400 REQUEST_VALIDATION_FAILED]" in str(err)
+        assert err.to_dict()["error_code"] == "REQUEST_VALIDATION_FAILED"
+
+    def test_402_maps_to_payment_required(self) -> None:
+        err = APIError.from_response(
+            _response(402, {"status": 402, "code": "OVERAGE_BUDGET_EXCEEDED", "message": "x"})
+        )
+        assert isinstance(err, PaymentRequiredError)
+        assert isinstance(err, ClientError)
+        assert err.error_code == "OVERAGE_BUDGET_EXCEEDED"
+
+    def test_429_keeps_the_v2_error_code(self) -> None:
+        err = APIError.from_response(
+            _response(429, {"status": 429, "code": "CONCURRENCY_LIMIT_EXCEEDED", "message": "x"})
+        )
+        assert isinstance(err, TooManyRequestsError)
+        assert err.error_code == "CONCURRENCY_LIMIT_EXCEEDED"
+
+    def test_trace_id_from_the_v2_header(self) -> None:
+        err = APIError.from_response(_response(500, headers={"trace-id": "from-header"}))
+        assert err.trace_id == "from-header"
+        assert err.error_code is None
+
+    def test_non_dict_validation_item_is_kept_as_text(self) -> None:
+        err = APIError.from_response(_response(400, {"code": "X", "errors": ["raw"]}))
+        assert err.constraints == ["raw"]

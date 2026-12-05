@@ -120,3 +120,39 @@ class TestRetryOnTransientFailure:
                 )
         assert route.call_count == 2
         assert isinstance(result, ZipDto)
+
+
+class TestFullResponse:
+    """``get_response`` devolve o status junto do corpo, como o ``206`` da v2."""
+
+    def test_returns_the_partial_status(self) -> None:
+        with HttpClient(api_key="k", retry_limit=0) as http:
+            with respx.mock(base_url="https://api.cnpja.com") as router:
+                router.get("/v2/establishments/37335118000180").respond(206, json={"a": 1})
+                response = http.get_response("/v2/establishments/37335118000180")
+        assert response.status_code == 206
+        assert response.json() == {"a": 1}
+
+    def test_retries_then_raises_the_api_error(self) -> None:
+        with HttpClient(api_key="k", retry_limit=1, retry_delay=lambda r: 0) as http:
+            with respx.mock(base_url="https://api.cnpja.com") as router:
+                route = router.get("/v2/establishments").respond(
+                    400, json={"code": "REQUEST_VALIDATION_FAILED", "message": "x"}
+                )
+                with pytest.raises(BadRequestError):
+                    http.get_response("/v2/establishments")
+        assert route.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_async_retries_a_504(self) -> None:
+        async with HttpClient(api_key="k", retry_limit=1, retry_delay=lambda r: 0) as http:
+            with respx.mock(base_url="https://api.cnpja.com") as router:
+                route = router.get("/v2/establishments").mock(
+                    side_effect=[
+                        httpx.Response(504, json={"code": "REQUEST_TIMED_OUT", "message": "x"}),
+                        httpx.Response(200, json={"total": 0}),
+                    ]
+                )
+                response = await http.aget_response("/v2/establishments")
+        assert route.call_count == 2
+        assert response.json() == {"total": 0}

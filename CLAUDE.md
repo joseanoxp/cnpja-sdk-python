@@ -49,6 +49,7 @@ Python SDK for the CNPJá API (CNPJ, CPF, and Brazilian business data). Distribu
   - `pagers.py` — `Pager` / `AsyncPager`
   - `errors.py` — exception hierarchy
   - `version.py` — reads from package metadata
+  - `v2/` — API v2 beside v1 (`cnpja.v2.Client`): `establishments` (Lookup CNPJ, Search CNPJ, dossier), DTOs in `v2/types.py`, every call returns `Response` with the status (`206` = partial success)
 - `tests/` — 131 tests, 96% coverage
   - `tests/resources/` — one file per resource
   - `tests/test_{errors,http_client,pager,lifecycle,edge_cases,types}.py` — cross-cutting concerns
