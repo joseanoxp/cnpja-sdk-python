@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/joseanoxp/cnpja-sdk-python/compare/cnpja-v1.0.3...cnpja-v1.1.0) (2026-12-05)
+
+
+### Features
+
+* **v2:** add the CNPJá API v2 establishments client ([#34](https://github.com/joseanoxp/cnpja-sdk-python/issues/34)) ([258b69c](https://github.com/joseanoxp/cnpja-sdk-python/commit/258b69cbd415d3f94574fc79a2cbfa40a0a34d59))
+
 ## [1.0.3](https://github.com/joseanoxp/cnpja-sdk-python/compare/cnpja-v1.0.2...cnpja-v1.0.3) (2026-10-21)
 
 
