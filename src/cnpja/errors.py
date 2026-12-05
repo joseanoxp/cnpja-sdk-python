@@ -20,6 +20,9 @@ class APIError(CnpjaError):
         trace_id: ID de rastreamento da requisição.
         constraints: Lista de erros de validação.
         response: Resposta HTTP original.
+        error_code: Identificador estável do erro na API v2, como
+            ``ESTABLISHMENT_NOT_FOUND`` ou ``LIVE_QUERY_QUOTA_EXCEEDED``.
+            ``None`` quando a resposta não o traz, como na v1.
     """
 
     def __init__(
@@ -30,17 +33,20 @@ class APIError(CnpjaError):
         trace_id: str | None = None,
         constraints: list[str] | None = None,
         response: httpx.Response | None = None,
+        error_code: str | None = None,
     ) -> None:
         self.code = code
         self.message = message
         self.trace_id = trace_id
         self.constraints = constraints or []
         self.response = response
+        self.error_code = error_code
         super().__init__(self._format_message())
 
     def _format_message(self) -> str:
         """Formata a mensagem de erro."""
-        parts = [f"[{self.code}] {self.message}"]
+        status = f"{self.code} {self.error_code}" if self.error_code else str(self.code)
+        parts = [f"[{status}] {self.message}"]
         if self.constraints:
             parts.append(f"Constraints: {', '.join(self.constraints)}")
         if self.trace_id:
@@ -58,12 +64,22 @@ class APIError(CnpjaError):
             Instância apropriada de APIError ou subclasse.
         """
         code = response.status_code
-        trace_id: str | None = response.headers.get("x-trace-id")
+        trace_id: str | None = response.headers.get("trace-id") or response.headers.get(
+            "x-trace-id"
+        )
+        error_code: str | None = None
 
         try:
             data = response.json()
             message = data.get("message", response.reason_phrase or "Unknown error")
             constraints = data.get("constraints", [])
+            # A v2 traz ``code``, ``traceId`` e ``errors`` no corpo de todo erro.
+            if isinstance(data.get("code"), str):
+                error_code = data["code"]
+            if isinstance(data.get("traceId"), str) and data["traceId"]:
+                trace_id = data["traceId"]
+            if isinstance(data.get("errors"), list):
+                constraints = [_validation_message(item) for item in data["errors"]]
         except Exception:
             message = response.text or response.reason_phrase or "Unknown error"
             constraints = []
@@ -75,6 +91,7 @@ class APIError(CnpjaError):
             trace_id=trace_id,
             constraints=constraints,
             response=response,
+            error_code=error_code,
         )
 
     @classmethod
@@ -84,6 +101,8 @@ class APIError(CnpjaError):
             return BadRequestError
         elif code == 401:
             return UnauthorizedError
+        elif code == 402:
+            return PaymentRequiredError
         elif code == 404:
             return NotFoundError
         elif code == 429:
@@ -114,7 +133,17 @@ class APIError(CnpjaError):
             "message": self.message,
             "trace_id": self.trace_id,
             "constraints": self.constraints,
+            "error_code": self.error_code,
         }
+
+
+def _validation_message(item: Any) -> str:
+    """Resume um item de ``errors`` da v2 como ``campo: mensagem``."""
+    if not isinstance(item, dict):
+        return str(item)
+    field = item.get("field") or ""
+    message = item.get("message") or item.get("code") or ""
+    return f"{field}: {message}" if field else str(message)
 
 
 class ClientError(APIError):
@@ -131,6 +160,15 @@ class BadRequestError(ClientError):
 
 class UnauthorizedError(ClientError):
     """Erro 401 - Autenticação inválida ou ausente."""
+
+
+class PaymentRequiredError(ClientError):
+    """Erro 402 - Cota ou orçamento de excedente esgotado (API v2).
+
+    O ``error_code`` diz qual: ``LIVE_QUERY_QUOTA_EXCEEDED``,
+    ``CACHED_QUERY_QUOTA_EXCEEDED`` ou ``OVERAGE_BUDGET_EXCEEDED``. Não é
+    cobrado e não se resolve repetindo a requisição.
+    """
 
 
 class NotFoundError(ClientError):
@@ -153,6 +191,7 @@ class TooManyRequestsError(ClientError):
         trace_id: str | None = None,
         constraints: list[str] | None = None,
         response: httpx.Response | None = None,
+        error_code: str | None = None,
     ) -> None:
         super().__init__(
             code=code,
@@ -160,6 +199,7 @@ class TooManyRequestsError(ClientError):
             trace_id=trace_id,
             constraints=constraints,
             response=response,
+            error_code=error_code,
         )
         self.required: int | None = None
         self.remaining: int | None = None

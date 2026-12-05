@@ -314,6 +314,28 @@ class HttpClient:
 
         return cast(bytes, _request())
 
+    def get_response(
+        self,
+        path: str,
+        *,
+        replacements: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> httpx.Response:
+        """GET síncrono que devolve a resposta inteira, já validada.
+
+        Serve a quem precisa do status além do corpo, como o ``206`` de
+        sucesso parcial da API v2. Respostas de erro levantam ``APIError``.
+        """
+
+        @_create_retry_decorator(self._retry_limit, self._retry_delay)
+        def _request() -> httpx.Response:
+            url = self._build_url(path, replacements)
+            response = self.sync_client.get(url, params=params)
+            APIError.raise_for_response(response)
+            return response
+
+        return cast(httpx.Response, _request())
+
     @overload
     async def aget(
         self,
@@ -465,6 +487,24 @@ class HttpClient:
             return response.content
 
         return cast(bytes, await _request())
+
+    async def aget_response(
+        self,
+        path: str,
+        *,
+        replacements: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> httpx.Response:
+        """GET assíncrono que devolve a resposta inteira, já validada."""
+
+        @_create_retry_decorator(self._retry_limit, self._retry_delay)
+        async def _request() -> httpx.Response:
+            url = self._build_url(path, replacements)
+            response = await self.async_client.get(url, params=params)
+            APIError.raise_for_response(response)
+            return response
+
+        return cast(httpx.Response, await _request())
 
     def close(self) -> None:
         """Fecha o cliente HTTP síncrono."""

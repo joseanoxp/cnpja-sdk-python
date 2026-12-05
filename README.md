@@ -211,6 +211,52 @@ export = client.list.create_export(
 )
 ```
 
+## API v2
+
+A v2 da CNPJá vive ao lado da v1, em `cnpja.v2`. A chave é a mesma, mas a v2 só
+aceita chaves de contas já migradas para a nova plataforma da CNPJá. Os nomes
+seguem a [referência da v2](https://cnpja.com/docs/api/reference) e o
+[guia de migração da v1](https://cnpja.com/docs/api/migration/cnpja-v1).
+
+```python
+from cnpja.v2 import Client
+
+with Client(api_key="sua-api-key") as client:
+    # Lookup CNPJ, com as inscrições estaduais de todas as UFs
+    response = client.establishments.read(
+        "37335118000180",
+        {
+            "expand": ["company.taxRegime", "stateRegistry"],
+            "state_registry_states": ["ALL"],
+            "max_age": "30d",
+        },
+    )
+    if response.partial:  # 206: algum recurso veio do cache ou vazio
+        print(response.data.state_registry.updated_at)
+    print(response.data.company.tax_regime.type.code)
+
+    # Dossiê: um PDF com os comprovantes pedidos, cada um conta uma consulta
+    pdf = client.establishments.dossier(
+        "37335118000180",
+        {"certificates": ["SIMPLES_NACIONAL_OPTION"], "max_age": "1d"},
+    ).data
+
+    # Search CNPJ: uma página; siga next_cursor para a próxima
+    page = client.establishments.search(
+        {"search": "cnpja tecnologia", "status.code.in": ["ACTIVE"], "limit": 10}
+    ).data
+
+# Sem chave e sem parâmetros: acesso público e gratuito à Lookup CNPJ
+with Client() as public:
+    public.establishments.read("37335118000180")
+```
+
+Toda resposta da v2 vem em `Response`, com `data`, `status_code`, `trace_id` e
+`partial`. Os erros usam as mesmas classes da v1 e trazem o código estável da v2
+em `error_code`, como `ESTABLISHMENT_NOT_FOUND`; a cota esgotada vira
+`PaymentRequiredError` (`402`). O `maxAge` da v2 exige unidade (`45d`, `1d`), e
+parâmetros sem equivalente, como `strategy`, são recusados antes de sair.
+
 ## Tratamento de Erros
 
 ```python

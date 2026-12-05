@@ -40,6 +40,7 @@ from .errors import (
     ClientError,
     CnpjaError,
     NotFoundError,
+    PaymentRequiredError,
     ServerError,
     TooManyRequestsError,
     UnauthorizedError,
@@ -66,5 +67,6 @@ __all__ = [
     "BadRequestError",
     "UnauthorizedError",
     "NotFoundError",
+    "PaymentRequiredError",
     "TooManyRequestsError",
 ]
